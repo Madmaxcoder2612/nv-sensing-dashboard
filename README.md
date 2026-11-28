@@ -73,14 +73,36 @@ python -m nvsim.run          # writes figures and summary.json to results/
 | `src/nvsim/physics.py` | Spin-1 ground-state Hamiltonian, transition frequencies, four NV orientations, ODMR spectrum |
 | `src/nvsim/fit.py` | Field fit, symmetry images, bias-field resolution, global search |
 | `src/nvsim/hyperfine.py` | Full 9×9 model with the ¹⁴N nucleus, used only for cross-checking |
+| `src/nvsim/chain.py` | Photodiode, amplifier, ADC and lock-in model; noise budget and sensitivity |
 | `src/nvsim/run.py` | Produces the figures and `results/summary.json` |
 | `tests/test_nvsim.py` | 15 tests: exact Zeeman limit, energy sum rule, polynomial cross-check, tetrahedral axes, 48-fold symmetry, fit accuracy, ambiguity |
 | `tests/test_crosscheck.py` | 7 tests against the published paper: constants, Fig. 1b and 1a, hyperfine |
+| `tests/test_chain.py` | 13 tests: slope derivation, noise formulas, crossover current, ADC bits, lock-in zero and symmetry, simulation vs formula, documented low-bit failure |
 | `firmware/mpu6050_raw/` | ESP32-S3 sketch reading an MPU-6050 (accelerometer and gyro, **no magnetometer**) |
 
 ## The physics in short
 
 The NV ground state is a spin-1. Its Hamiltonian (in MHz) is `H = D·Sz² + γ·B·S`, with D ≈ 2870 MHz and γ ≈ 28.02 MHz/mT. Two microwave transitions appear as dips in the fluorescence, and their frequencies move with the field component along the NV axis. Diamond has four NV orientations (the cube diagonals), so a field vector produces 8 dips. Strain and electric fields are not modelled. The nitrogen hyperfine structure (each line really being a triplet) is only an optional approximation, checked by the cross-check tests.
+
+## Electronics chain (simulated)
+
+`src/nvsim/chain.py` models the path *fluorescence → photodiode → transimpedance amplifier → ADC → lock-in → field*. Every value is an **illustrative assumption**: 1 µA photocurrent, 1 MΩ feedback resistor at 300 K, 16-bit ADC with 2.5 V full scale at 200 kS/s, one resolved dip of 1 % depth and 1 MHz width, 1 kHz microwave frequency modulation. Noise is white and Gaussian; laser, microwave and drift noise are not modelled, so these sensitivities are idealised lower bounds that a real device would not reach.
+
+| Result | Value |
+|---|---|
+| Noise densities at 1 µA | shot 0.566 pA/√Hz, Johnson 0.129 pA/√Hz, 16-bit ADC 0.035 pA/√Hz |
+| Shot-noise-limited sensitivity | 1.10 nT/√Hz (closed form and an independent route agree to 1e-9) |
+| With Johnson noise, ideal slope detection | 1.13 nT/√Hz |
+| Time-domain lock-in simulation, 16-bit ADC | 1.30 nT/√Hz, about 12 to 19 % worse than ideal because it uses only the first harmonic |
+| Crossover current where Johnson equals shot noise | 2kT/(eR) ≈ 52 nA for 1 MΩ; below that the resistor dominates |
+
+Findings:
+
+1. **Photocurrent decides everything here.** At 1 µA the shot noise dominates and the ADC barely matters above about 13 bits (1.39 nT/√Hz at 13 bits against 1.30 at 16 bits in the simulation).
+2. **The simple ADC noise formula is only valid while the ADC step is not much larger than the analog noise.** The simulation sits 15 to 23 % above it (mostly the lock-in's first-harmonic loss) from 18 down to 11 bits, and the two disagree badly below that: at 8 bits it predicts 17 nT/√Hz but the simulation gives about 7. A test documents this limit on purpose. The simulated curve at very low bit depths is also erratic, because quantisation error is then not random.
+3. **Lock-in depth matters.** The best FM depth found by a scan was 0.35 of the linewidth.
+
+![Noise budget and ADC resolution](results/chain_noise.png)
 
 ## Cross-check against published work
 
@@ -107,11 +129,14 @@ All code, tests, figures and text in this repository were written by the author 
 |---|---|
 | Zero-field splitting D = 2870 MHz | Zhu et al. 2023 (CC BY 4.0), stated in the text |
 | Electron g-factor 2.0028 | Loubser and van Wyk, 1978, as quoted in NV reviews (summaries read, not the original) |
-| Bohr magneton / h = 13.99625 MHz/mT | CODATA value, recalled from general knowledge and not looked up in this project; easy to verify |
+| Bohr magneton / h = 13.99625 MHz/mT | [NIST CODATA 2022](https://physics.nist.gov/cuu/Constants/Table/allascii.txt): 1.399 624 491 71 × 10¹⁰ Hz/T (checked 2026-11-28; the code value is rounded, relative difference below 1e-7) |
 | ¹⁴N hyperfine A∥ = 2.14 MHz, A⊥ = 2.7 MHz, quadrupole P = 4.95 MHz, nuclear γ = 0.31 kHz/G | Zhu et al. 2023, Eq. 4 and the text below it |
 | Spin-1 matrices, Hamiltonian form | Standard quantum mechanics; paper Eq. 2 to 4 for the NV terms |
 | Four NV axes | Crystallography: the four ⟨111⟩ directions of diamond |
 | 3×3 characteristic polynomial, 48-fold symmetry argument | Derived by hand for this project and tested |
+| Steepest-slope and shot-noise sensitivity formulas | Derived by hand for this project; a test confirms they equal the textbook closed form (4/(3√3))·FWHM/(γ·C·√R) |
+| Shot noise √(2eI), Johnson noise √(4kT/R), ADC step noise LSB/√12 | Standard physics and electronics; e and k are the exact SI values |
+| Photocurrent, resistor, ADC bits and rate, dip depth and width, modulation frequency | The author's own illustrative assumptions |
 | Linewidth 1 MHz, contrast 3 %, noise levels, bias field | The author's own illustrative assumptions |
 | MPU-6050 register addresses (0x6B, 0x3B) and scale factors | Manufacturer's register map (facts); the sketch itself is original |
 
@@ -127,7 +152,7 @@ What this does not prove: I cannot show the absence of overlap by comparing with
 | 3-axis fit, symmetry ambiguity, bias-field resolution, noise study | Done, tested |
 | MPU-6050 read on ESP32-S3 | Sketch written; not yet run on the board |
 | Real 3-axis magnetometer, calibration, live dashboard | Waiting on the sensor |
-| Electronics chain (lock-in detection, ADC, noise budget) | Not started |
+| Electronics chain (noise budget, ADC, lock-in simulation) | Done in simulation; not compared with a real device |
 | Cross-check against published work | Done for constants, lines and hyperfine; not for amplitudes, electric field or sensitivity |
 
 ## Repository layout
@@ -135,7 +160,7 @@ What this does not prove: I cannot show the absence of overlap by comparing with
 ```
 03-nv-sensing-dashboard/
 ├── src/nvsim/         physics, fit, run script
-├── tests/             pytest suite (22 tests)
+├── tests/             pytest suite (35 tests)
 ├── results/           generated figures and summary.json
 ├── firmware/          Arduino sketch for ESP32-S3
 ├── .github/workflows/ CI
@@ -147,15 +172,15 @@ What this does not prove: I cannot show the absence of overlap by comparing with
 - Simulation, not hardware. Real NV sensing needs a diamond sample, a laser, a microwave source and a photodetector.
 - Assumed linewidth, contrast and noise; equal population of the four orientations; no strain or electric field; hyperfine only as an optional approximation, and the fit and noise study use single lines; valid below about 90 mT.
 - D and γ match one published paper (see Cross-check); they have not been compared with measured data.
-- Noise is simple Gaussian noise on the spectrum, not a full photon-shot-noise and electronics model.
+- The fit and noise study use simple Gaussian noise on the spectrum. The separate electronics-chain model has shot, resistor and ADC noise but no laser, microwave or drift noise, so its sensitivities are idealised lower bounds. All its parameters are assumptions.
 - The Arduino sketch is not compiled in CI and has not run on the board yet.
 
 ## Next steps
 
 1. Extend the fit and noise study to the hyperfine triplet, and compare transition strengths with the published tool's output.
-2. Electronics chain: modulated microwaves with lock-in detection, photodiode noise, ADC resolution, and a sensitivity budget.
-3. Real magnetometer on the ESP32-S3 with calibration, tilt compensation from the MPU-6050, and a live dashboard next to the simulated NV sensor.
-4. A plausibility check between the two sensors (the functional safety angle).
+2. Real magnetometer on the ESP32-S3 with calibration, tilt compensation from the MPU-6050, and a live dashboard next to the simulated NV sensor.
+3. A plausibility check between the two sensors (the functional safety angle).
+4. Add technical noise (laser, microwave, drift) to the chain model and compare with published sensitivity figures.
 
 ## Background
 

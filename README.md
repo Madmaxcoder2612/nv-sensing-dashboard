@@ -124,7 +124,7 @@ Reference: Y. Zhu, E. Losero, C. Galland and V. Goblot, "Simulation of ODMR Spec
 
 ## Provenance and independence
 
-All code, tests, figures and text in this repository were written by the author of this repo (with AI assistance), from physics equations and published numbers. Nothing was copied or ported from another project. Where each number comes from:
+All code, tests, figures and text in this repository were written by the author of this repo, from physics equations and published numbers. Nothing was copied or ported from another project. Where each number comes from:
 
 | Item | Source |
 |---|---|

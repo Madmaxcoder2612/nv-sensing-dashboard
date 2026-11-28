@@ -24,6 +24,18 @@ def test_energies_sum_to_trace_of_hamiltonian():
     assert e.sum() == pytest.approx(2 * D_MHZ)
 
 
+def test_energies_match_independent_characteristic_polynomial():
+    # Cross-check by a separate route: expanding det(H - lambda) by hand for
+    # H = D Sz^2 + a Sx + b Sz gives  l^3 - 2D l^2 + (D^2 - a^2 - b^2) l + a^2 D = 0
+    # (a = gamma*B_perp, b = gamma*B_par). Solve it with np.roots, not eigh.
+    rng = np.random.default_rng(5)
+    for _ in range(25):
+        b_par, b_perp = rng.uniform(-30, 30), rng.uniform(0, 30)
+        a, b = GAMMA_MHZ_PER_MT * b_perp, GAMMA_MHZ_PER_MT * b_par
+        roots = np.sort(np.roots([1, -2 * D_MHZ, D_MHZ**2 - a**2 - b**2, a**2 * D_MHZ]).real)
+        assert energies(b_par, b_perp) == pytest.approx(roots, abs=1e-6)
+
+
 def test_nv_axes_form_a_tetrahedron():
     gram = NV_AXES @ NV_AXES.T
     assert np.diag(gram) == pytest.approx(1.0)

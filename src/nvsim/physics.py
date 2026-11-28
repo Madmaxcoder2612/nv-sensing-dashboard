@@ -4,19 +4,24 @@ Units: magnetic field in mT, frequency in MHz.
 
 Hamiltonian in the NV frame (z along the NV axis), Planck constant divided out:
     H = D * Sz^2 + gamma * (Bx*Sx + By*Sy + Bz*Sz)
-(the code rotates about the NV axis so that By = 0). Only the magnetic part is modelled: no strain, electric field, or the nitrogen hyperfine
-structure. Valid below the ground-state level crossing near D/gamma ~ 100 mT.
+(the code rotates about the NV axis so that By = 0). Only the magnetic part is modelled: no strain or electric field, and the nitrogen hyperfine
+structure only through the optional triplet approximation in `odmr_spectrum` (cross-checked
+against a full 9x9 model in hyperfine.py). Valid below the ground-state level crossing
+near D/gamma ~ 100 mT.
 
-D and gamma are standard textbook values (D ~ 2.87 GHz zero-field splitting,
-gamma ~ 28.02 GHz/T for the electron spin). They have NOT yet been cross-checked against
-a published tool in this repo; see the README "Next steps".
+D and gamma agree with the values in Zhu et al. 2023 (arXiv:2301.04106); see the README
+"Cross-check" section for what was and was not compared.
 """
 from __future__ import annotations
 
 import numpy as np
 
-D_MHZ = 2870.0          # zero-field splitting
-GAMMA_MHZ_PER_MT = 28.0249   # electron gyromagnetic ratio / 2pi (2.8025 MHz per gauss)
+D_MHZ = 2870.0          # zero-field splitting at room temperature (Zhu et al. 2023, arXiv:2301.04106)
+MU_B_OVER_H = 13.99625  # Bohr magneton / h in MHz per mT (CODATA, 13.996 GHz/T)
+G_NV = 2.0028           # NV electron g-factor (the value used in the published NV-ODMR code)
+GAMMA_MHZ_PER_MT = G_NV * MU_B_OVER_H   # = 28.03 MHz/mT = 2.80 MHz/G, as in Zhu et al. 2023
+# 14N hyperfine splitting of each line (Zhu et al. 2023, Eq. 4): lines at +-A_PAR_MHZ and 0.
+A_PAR_MHZ = 2.14
 MAX_FIELD_MT = 90.0     # stay safely below the ground-state level anti-crossing (~100 mT)
 
 # Spin-1 operators
@@ -72,16 +77,24 @@ def lorentzian(f, f0, fwhm):
 
 
 def odmr_spectrum(freqs, b_vec, fwhm_mhz: float = 1.0, contrast: float = 0.03,
-                  axes: np.ndarray = NV_AXES) -> np.ndarray:
+                  axes: np.ndarray = NV_AXES, hyperfine: bool = False) -> np.ndarray:
     """Normalised ensemble ODMR signal (1.0 = no dip) on a frequency grid.
 
     ASSUMPTIONS (illustrative, not measured): equal population of the four orientations,
     equal depth per dip (contrast / 4 each, so the total depth is `contrast`), identical
     Lorentzian lines with full width `fwhm_mhz`.
+
+    hyperfine=True splits every dip into three equal lines at -A, 0, +A (A = 2.14 MHz, the
+    14N hyperfine parameter). This is the nuclear-spin-conserving approximation; it is checked
+    against a full 9x9 diagonalisation in tests/test_crosscheck.py. Default is False because
+    the fit in fit.py was developed for single lines.
     """
     freqs = np.asarray(freqs, float)
     dips = ensemble_freqs(b_vec, axes)
+    offsets = (-A_PAR_MHZ, 0.0, A_PAR_MHZ) if hyperfine else (0.0,)
+    depth = contrast / 4 / len(offsets)
     signal = np.ones_like(freqs)
     for f0 in dips:
-        signal -= (contrast / 4) * lorentzian(freqs, f0, fwhm_mhz)
+        for off in offsets:
+            signal -= depth * lorentzian(freqs, f0 + off, fwhm_mhz)
     return signal

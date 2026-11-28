@@ -99,6 +99,26 @@ Reference: Y. Zhu, E. Losero, C. Galland and V. Goblot, "Simulation of ODMR Spec
 
 **Not compared:** transition strengths (ODMR amplitudes), electric-field and strain terms, and sensitivity figures. The SimOS text I read does not state NV constants, so there was nothing numerical to compare. The fit and noise study above still assume single lines, not the hyperfine triplet.
 
+## Provenance and independence
+
+All code, tests, figures and text in this repository were written by the author of this repo (with AI assistance), from physics equations and published numbers. Nothing was copied or ported from another project. Where each number comes from:
+
+| Item | Source |
+|---|---|
+| Zero-field splitting D = 2870 MHz | Zhu et al. 2023 (CC BY 4.0), stated in the text |
+| Electron g-factor 2.0028 | Loubser and van Wyk, 1978, as quoted in NV reviews (summaries read, not the original) |
+| Bohr magneton / h = 13.99625 MHz/mT | CODATA value, recalled from general knowledge and not looked up in this project; easy to verify |
+| ¹⁴N hyperfine A∥ = 2.14 MHz, A⊥ = 2.7 MHz, quadrupole P = 4.95 MHz, nuclear γ = 0.31 kHz/G | Zhu et al. 2023, Eq. 4 and the text below it |
+| Spin-1 matrices, Hamiltonian form | Standard quantum mechanics; paper Eq. 2 to 4 for the NV terms |
+| Four NV axes | Crystallography: the four ⟨111⟩ directions of diamond |
+| 3×3 characteristic polynomial, 48-fold symmetry argument | Derived by hand for this project and tested |
+| Linewidth 1 MHz, contrast 3 %, noise levels, bias field | The author's own illustrative assumptions |
+| MPU-6050 register addresses (0x6B, 0x3B) and scale factors | Manufacturer's register map (facts); the sketch itself is original |
+
+Dependencies are used as installed packages, not copied: NumPy and SciPy (BSD-3-Clause) and Matplotlib (its own permissive licence). The Arduino/ESP32 board package used to compile the sketch is not included in the repo.
+
+What this does not prove: I cannot show the absence of overlap by comparing with the authors' GPL code, because I deliberately did not open it. The evidence is: all 4 commits are by one account, an identifier search of this repo for the names reported from that script found no matches, and every constant above traces to the paper's text or to independent literature. I am not a lawyer, so "reasonably sure" is the honest level, not "guaranteed".
+
 ## Status
 
 | Step | State |

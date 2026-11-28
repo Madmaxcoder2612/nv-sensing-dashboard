@@ -84,7 +84,7 @@ python -m nvsim.run          # writes figures and summary.json to results/
 | `tests/test_crosscheck.py` | 7 tests against the published paper: constants, Fig. 1b and 1a, hyperfine |
 | `tests/test_fit_hyperfine.py` | 7 tests: 24 lines, triplet vs single-line accuracy, documented capture-range failure, global fit under noise, noise regression |
 | `tests/test_chain.py` | 13 tests: slope derivation, noise formulas, crossover current, ADC bits, lock-in zero and symmetry, simulation vs formula, documented low-bit failure |
-| `firmware/mpu6050_raw/` | ESP32-S3 sketch reading an MPU-6050 (accelerometer and gyro, **no magnetometer**) |
+| `firmware/mpu6050_raw/` | ESP32-S3 sketch reading an MPU-6050 (accelerometer and gyro, **no magnetometer**). At start-up it scans the I2C bus and reads the chip's WHO_AM_I register, so it reports wiring faults and which chip the board really carries (some boards sold as MPU-6050 are other chips) |
 
 ## The physics in short
 
@@ -195,7 +195,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 |---|---|
 | NV simulation: single NV, four orientations, ODMR spectrum | Done, tested |
 | 3-axis fit, symmetry ambiguity, bias-field resolution, noise study | Done, tested |
-| MPU-6050 read on ESP32-S3 | Sketch written; not yet run on the board |
+| MPU-6050 read on ESP32-S3 | Sketch compiles (see Limitations); not yet run on the board |
 | Real 3-axis magnetometer, calibration, live dashboard | Waiting on the sensor |
 | Electronics chain (noise budget, ADC, lock-in simulation) | Done in simulation; not compared with a real device |
 | Fit with the hyperfine triplet model, capture range, global search | Done in simulation (small samples) |
@@ -219,7 +219,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 - Assumed linewidth, contrast and noise; equal population of the four orientations; no strain or electric field; hyperfine as the nuclear-spin-conserving triplet approximation (checked against the 9×9 model); valid below about 90 mT.
 - D and γ match one published paper (see Cross-check); they have not been compared with measured data.
 - The fit and noise study use simple Gaussian noise on the spectrum. The separate electronics-chain model has shot, resistor and ADC noise but no laser, microwave or drift noise, so its sensitivities are idealised lower bounds. All its parameters are assumptions.
-- The Arduino sketch is not compiled in CI and has not run on the board yet.
+- The Arduino sketch was compiled locally (Arduino IDE tools, ESP32 board package 3.3.12, board "ESP32S3 Dev Module", no compiler warnings) but is not compiled in CI and has not run on the board yet. The default I2C pins 8 and 9 are an assumption about the board.
 
 ## Next steps
 

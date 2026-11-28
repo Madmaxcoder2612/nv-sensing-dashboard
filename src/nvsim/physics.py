@@ -18,7 +18,7 @@ import numpy as np
 
 D_MHZ = 2870.0          # zero-field splitting at room temperature (Zhu et al. 2023, arXiv:2301.04106)
 MU_B_OVER_H = 13.99625  # Bohr magneton / h in MHz per mT (CODATA, 13.996 GHz/T)
-G_NV = 2.0028           # NV electron g-factor (the value used in the published NV-ODMR code)
+G_NV = 2.0028           # NV electron g-factor, 2.0028 +- 0.0003 (Loubser and van Wyk, 1978, as quoted in NV reviews)
 GAMMA_MHZ_PER_MT = G_NV * MU_B_OVER_H   # = 28.03 MHz/mT = 2.80 MHz/G, as in Zhu et al. 2023
 # 14N hyperfine splitting of each line (Zhu et al. 2023, Eq. 4): lines at +-A_PAR_MHZ and 0.
 A_PAR_MHZ = 2.14

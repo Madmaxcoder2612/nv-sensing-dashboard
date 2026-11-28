@@ -75,7 +75,7 @@ python -m nvsim.run          # writes figures and summary.json to results/
 | `src/nvsim/hyperfine.py` | Full 9×9 model with the ¹⁴N nucleus, used only for cross-checking |
 | `src/nvsim/run.py` | Produces the figures and `results/summary.json` |
 | `tests/test_nvsim.py` | 15 tests: exact Zeeman limit, energy sum rule, polynomial cross-check, tetrahedral axes, 48-fold symmetry, fit accuracy, ambiguity |
-| `tests/test_crosscheck.py` | 8 tests against the published paper: constants, Fig. 1b and 1a, hyperfine, axes |
+| `tests/test_crosscheck.py` | 7 tests against the published paper: constants, Fig. 1b and 1a, hyperfine |
 | `firmware/mpu6050_raw/` | ESP32-S3 sketch reading an MPU-6050 (accelerometer and gyro, **no magnetometer**) |
 
 ## The physics in short
@@ -84,17 +84,18 @@ The NV ground state is a spin-1. Its Hamiltonian (in MHz) is `H = D·Sz² + γ·
 
 ## Cross-check against published work
 
-Reference: Zhu, Losero, Galland and Goblot, [arXiv:2301.04106](https://arxiv.org/pdf/2301.04106), read directly. Only its equations, constants and figures were used. Their code repository is GPL-3.0, and **no code was copied**; the models here are written from the published equations.
+Reference: Y. Zhu, E. Losero, C. Galland and V. Goblot, "Simulation of ODMR Spectra from Nitrogen-Vacancy Ensembles in Diamond for Electric Field Sensing", [arXiv:2301.04106](https://arxiv.org/abs/2301.04106) (2023), licensed [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) (the licence link on its arXiv page). Only its equations, constants and figure readings were used, with this credit; no text or figures were reproduced.
+
+**Independence note.** The authors' code repository is GPL-3.0. **No code was copied** and the models here are written from the paper's equations. For transparency: a helper tool that read web pages for me also read that script (read-only, as a summary), so I removed the one test that depended on it (the axis convention) and sourced the g-factor independently, as above.
 
 | Check | Result |
 |---|---|
 | D at room temperature: paper 2.870 GHz | Same (2870 MHz) |
-| Gyromagnetic ratio: paper 2.80 MHz/G (g = 2.0028) | Same, 2.803 MHz/G. I first used the free-electron g (2.0023), which is 0.024 % lower; that is about 1 µT at 5 mT, similar in size to the fit errors, so I switched |
+| Gyromagnetic ratio: paper 2.80 MHz/G | Same, 2.803 MHz/G, from the NV g-factor 2.0028 ± 0.0003 (Loubser and van Wyk, 1978, as quoted in NV reviews; I read the reviews' summaries, not the 1978 paper). I first used the free-electron g (2.0023), which is 0.024 % lower; that is about 1 µT at 5 mT, similar in size to the fit errors, so I switched |
 | Fig. 1b: a 1.8 G axial field splits the line centres by 2γB∥ | Model gives 10.09 MHz, and centres at 2864.96 and 2875.04 MHz, matching the plotted peaks (about 2865 and 2875) to the precision readable from the figure (~0.2 MHz) |
 | Fig. 1a: ¹⁴N gives three lines 2.14 MHz apart at zero field | Reproduced by a full 9×9 model built from the paper's Eq. 2 to 4 (`hyperfine.py`) |
 | On-axis lines of the 9×9 model vs the 3×3 model plus a triplet | Agree within 0.05 MHz for 0.18, 1 and 3 mT |
 | 3×3 eigenvalues vs a hand-derived characteristic polynomial | Agree to 1e-6 MHz for 25 random fields |
-| Four NV axes | Same four lines as the published convention, but that comes from a second-hand summary of the script's comments, not from reading the code |
 
 **Not compared:** transition strengths (ODMR amplitudes), electric-field and strain terms, and sensitivity figures. The SimOS text I read does not state NV constants, so there was nothing numerical to compare. The fit and noise study above still assume single lines, not the hyperfine triplet.
 
@@ -114,7 +115,7 @@ Reference: Zhu, Losero, Galland and Goblot, [arXiv:2301.04106](https://arxiv.org
 ```
 03-nv-sensing-dashboard/
 ├── src/nvsim/         physics, fit, run script
-├── tests/             pytest suite (23 tests)
+├── tests/             pytest suite (22 tests)
 ├── results/           generated figures and summary.json
 ├── firmware/          Arduino sketch for ESP32-S3
 ├── .github/workflows/ CI

@@ -5,7 +5,7 @@ Reference: Zhu, Losero, Galland, Goblot, arXiv:2301.04106 (Eq. 2-4 and Fig. 1).
 import numpy as np
 import pytest
 
-from nvsim import NV_AXES, odmr_spectrum, transition_freqs
+from nvsim import odmr_spectrum, transition_freqs
 from nvsim.hyperfine import A_PAR, energies_9x9
 from nvsim.physics import A_PAR_MHZ, D_MHZ, GAMMA_MHZ_PER_MT
 
@@ -58,12 +58,3 @@ def test_hyperfine_option_broadens_the_earth_field_feature():
     # Measured at half maximum: about 3.1 MHz without and 6.0 MHz with the triplet, so the
     # hyperfine structure roughly doubles the width of the Earth-field feature.
     assert width(s3) > width(s1) + 2.0
-
-
-def test_nv_axes_are_the_same_four_lines_as_the_published_convention():
-    # Published code lists NV directions along [1 -1 1], [-1 1 1], [-1 -1 -1], [1 1 -1]
-    # (per a summary of its comments). Compare as lines (up to sign).
-    theirs = np.array([[1, -1, 1], [-1, 1, 1], [-1, -1, -1], [1, 1, -1]], float)
-    theirs /= np.linalg.norm(theirs, axis=1)[:, None]
-    for v in NV_AXES:
-        assert max(abs(theirs @ v)) == pytest.approx(1.0)

@@ -70,6 +70,15 @@ def ensemble_freqs(b_vec, axes: np.ndarray = NV_AXES) -> np.ndarray:
     return np.sort(transition_freqs(par, perp).ravel())
 
 
+def ensemble_lines(b_vec, hyperfine: bool = False, axes: np.ndarray = NV_AXES) -> np.ndarray:
+    """All line positions in MHz, sorted: 8 centres, or 24 with the three 14N hyperfine
+    components (-A, 0, +A) of each centre."""
+    centres = ensemble_freqs(b_vec, axes)
+    if not hyperfine:
+        return centres
+    return np.sort((centres[:, None] + np.array([-A_PAR_MHZ, 0.0, A_PAR_MHZ])[None, :]).ravel())
+
+
 def lorentzian(f, f0, fwhm):
     """Unit-height Lorentzian line."""
     half = fwhm / 2

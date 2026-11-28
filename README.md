@@ -19,6 +19,8 @@ Build a project and simulation that is useful to us, check the characteristics o
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [The physics in short](#the-physics-in-short)
+- [Fitting the hyperfine triplet](#fitting-the-hyperfine-triplet)
+- [Electronics chain (simulated)](#electronics-chain-simulated)
 - [Cross-check against published work](#cross-check-against-published-work)
 - [Third-party material and notices](#third-party-material-and-notices)
 - [Status](#status)
@@ -51,7 +53,9 @@ At low SNR the fit sometimes locks onto the wrong solution, which is why the 90t
 
 1. **Sign and symmetry ambiguity.** The spectrum of a field **B** is identical to that of each of its 48 signed-permutation images (including **−B**), so the spectrum alone cannot give the field direction. A known bias field resolves it. This is checked by tests.
 2. **Earth-field strength is hard.** At about 54 µT all eight dips fit inside a 2.9 MHz span, so with a 1 MHz linewidth they merge into one feature (bottom panel below). Adding the real ¹⁴N hyperfine triplet (see [Cross-check](#cross-check-against-published-work)) widens the span to about 7.2 MHz and roughly doubles the width of the merged feature (3.1 to 6.0 MHz at half maximum, 0.3 MHz linewidth).
-3. **A naive global fit fails.** Fitting the full spectrum from random starting fields gets stuck on narrow dips. Matching the dip positions first, then refining, fixes it.
+3. **A naive global fit fails.** Fitting the full spectrum from random starting fields gets stuck on narrow dips. Matching the dip positions first, then refining, fixes it. (My first version of this was only tested on noise-free data and broke under noise, because noise spikes were mistaken for dips. It now smooths the spectrum first, and a regression test covers it.)
+
+Fitting the real hyperfine triplets (details in [Fitting the hyperfine triplet](#fitting-the-hyperfine-triplet)) adds three more findings: the triplet model is more accurate than the single-line model, local fits have a limited capture range, and counting peaks is the wrong way to start a global search.
 
 ![ODMR spectra](results/odmr_spectra.png)
 
@@ -78,12 +82,33 @@ python -m nvsim.run          # writes figures and summary.json to results/
 | `src/nvsim/run.py` | Produces the figures and `results/summary.json` |
 | `tests/test_nvsim.py` | 15 tests: exact Zeeman limit, energy sum rule, polynomial cross-check, tetrahedral axes, 48-fold symmetry, fit accuracy, ambiguity |
 | `tests/test_crosscheck.py` | 7 tests against the published paper: constants, Fig. 1b and 1a, hyperfine |
+| `tests/test_fit_hyperfine.py` | 7 tests: 24 lines, triplet vs single-line accuracy, documented capture-range failure, global fit under noise, noise regression |
 | `tests/test_chain.py` | 13 tests: slope derivation, noise formulas, crossover current, ADC bits, lock-in zero and symmetry, simulation vs formula, documented low-bit failure |
 | `firmware/mpu6050_raw/` | ESP32-S3 sketch reading an MPU-6050 (accelerometer and gyro, **no magnetometer**) |
 
 ## The physics in short
 
 The NV ground state is a spin-1. Its Hamiltonian (in MHz) is `H = D·Sz² + γ·B·S`, with D ≈ 2870 MHz and γ ≈ 28.02 MHz/mT. Two microwave transitions appear as dips in the fluorescence, and their frequencies move with the field component along the NV axis. Diamond has four NV orientations (the cube diagonals), so a field vector produces 8 dips. Strain and electric fields are not modelled. The nitrogen hyperfine structure (each line really being a triplet) is only an optional approximation, checked by the cross-check tests.
+
+## Fitting the hyperfine triplet
+
+Real NV dips are triplets (¹⁴N, 2.14 MHz apart), so the field fit was repeated on triplet data (1 MHz lines, noise 0.001 of the baseline, 10 noise seeds per point, bias 5 mT). All simulated.
+
+| Signal on top of the bias | Local fit, triplet model | Local fit, single-line model |
+|---|---|---|
+| 5 µT | 3.4 µT | 3.6 µT |
+| 20 µT | 2.5 µT | 4.9 µT |
+| 40 µT | 3.5 µT | 4.7 µT |
+| 50 µT | 4.0 µT | 88 µT (wrong component) |
+| 60 µT | 88 µT (wrong component) | 89 µT (wrong component) |
+
+Median field error. Findings:
+
+1. **The triplet model is about 1.3 to 2 times more accurate** than the single-line model on triplet data for signals of 10 to 40 µT, and about equal at 5 µT.
+2. **A local fit has a capture range.** Started from the bias field, it works up to a signal of about 40 to 50 µT, which is roughly half the triplet spacing (2.14 MHz is about 76 µT). Beyond that it settles on a neighbouring hyperfine component and is off by about 88 µT. A test documents this.
+3. **Counting peaks is the wrong way to start a global search with triplets.** Two line centres only about 7 MHz apart merge once each is a smoothed triplet, so only 7 peaks exist and the "8th" is a random noise bump. This produced seed-dependent failures of about 1 mT. The coarse stage now compares whole smoothed spectra instead, then refines with the full triplet model. In a 12-run check it recovered the field every time (median 2.8 µT at both 60 and 200 µT signals, about 5 s per fit). 12 runs is a small sample, not a guarantee.
+
+![Hyperfine fit](results/hyperfine_fit.png)
 
 ## Electronics chain (simulated)
 
@@ -120,7 +145,7 @@ Reference: Y. Zhu, E. Losero, C. Galland and V. Goblot, "Simulation of ODMR Spec
 | On-axis lines of the 9×9 model vs the 3×3 model plus a triplet | Agree within 0.05 MHz for 0.18, 1 and 3 mT |
 | 3×3 eigenvalues vs a hand-derived characteristic polynomial | Agree to 1e-6 MHz for 25 random fields |
 
-**Not compared:** transition strengths (ODMR amplitudes), electric-field and strain terms, and sensitivity figures. The SimOS text I read does not state NV constants, so there was nothing numerical to compare. The fit and noise study above still assume single lines, not the hyperfine triplet.
+**Not compared:** transition strengths (ODMR amplitudes), electric-field and strain terms, and sensitivity figures. The SimOS text I read does not state NV constants, so there was nothing numerical to compare. The main noise table above uses single lines; triplets are covered in the hyperfine fitting section.
 
 ## Provenance and independence
 
@@ -173,6 +198,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 | MPU-6050 read on ESP32-S3 | Sketch written; not yet run on the board |
 | Real 3-axis magnetometer, calibration, live dashboard | Waiting on the sensor |
 | Electronics chain (noise budget, ADC, lock-in simulation) | Done in simulation; not compared with a real device |
+| Fit with the hyperfine triplet model, capture range, global search | Done in simulation (small samples) |
 | Cross-check against published work | Done for constants, lines and hyperfine; not for amplitudes, electric field or sensitivity |
 
 ## Repository layout
@@ -180,7 +206,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 ```
 03-nv-sensing-dashboard/
 ├── src/nvsim/         physics, fit, run script
-├── tests/             pytest suite (35 tests)
+├── tests/             pytest suite (42 tests)
 ├── results/           generated figures and summary.json
 ├── firmware/          Arduino sketch for ESP32-S3
 ├── .github/workflows/ CI
@@ -190,14 +216,14 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 ## Limitations
 
 - Simulation, not hardware. Real NV sensing needs a diamond sample, a laser, a microwave source and a photodetector.
-- Assumed linewidth, contrast and noise; equal population of the four orientations; no strain or electric field; hyperfine only as an optional approximation, and the fit and noise study use single lines; valid below about 90 mT.
+- Assumed linewidth, contrast and noise; equal population of the four orientations; no strain or electric field; hyperfine as the nuclear-spin-conserving triplet approximation (checked against the 9×9 model); valid below about 90 mT.
 - D and γ match one published paper (see Cross-check); they have not been compared with measured data.
 - The fit and noise study use simple Gaussian noise on the spectrum. The separate electronics-chain model has shot, resistor and ADC noise but no laser, microwave or drift noise, so its sensitivities are idealised lower bounds. All its parameters are assumptions.
 - The Arduino sketch is not compiled in CI and has not run on the board yet.
 
 ## Next steps
 
-1. Extend the fit and noise study to the hyperfine triplet, and compare transition strengths with the published tool's output.
+1. Compare transition strengths (ODMR amplitudes) with the published tool's output, and test the global fit on more noise seeds and field directions.
 2. Real magnetometer on the ESP32-S3 with calibration, tilt compensation from the MPU-6050, and a live dashboard next to the simulated NV sensor.
 3. A plausibility check between the two sensors (the functional safety angle).
 4. Add technical noise (laser, microwave, drift) to the chain model and compare with published sensitivity figures.

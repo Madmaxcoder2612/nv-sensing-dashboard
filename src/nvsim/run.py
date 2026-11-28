@@ -94,6 +94,55 @@ def fig_recovery(out: Path) -> dict:
     return {"snr": [CONTRAST / n for n in noises], "median_error_uT": med, "p90_error_uT": p90}
 
 
+def fig_hyperfine(out: Path) -> dict:
+    """Fitting triplet data: local fits with two models, and the global fit (simulated, 1 MHz lines)."""
+    from .fit import multistart_fit, resolve_with_bias
+
+    direction = np.array([0.8, -0.5, 0.33]) / np.linalg.norm([0.8, -0.5, 0.33])
+    f = np.linspace(2700, 3050, 3500)
+    sizes = [5, 10, 20, 30, 40, 50, 60]
+    med_tri, med_single = [], []
+    for ut in sizes:
+        et, es = [], []
+        truth = B_BIAS + direction * ut / 1000
+        for seed in range(10):
+            rng = np.random.default_rng(200 + seed)
+            s = odmr_spectrum(f, truth, FWHM, CONTRAST, hyperfine=True) + rng.normal(0, 0.001, f.size)
+            et.append(np.linalg.norm(fit_field(f, s, B_BIAS, FWHM, CONTRAST, hyperfine=True) - truth) * 1000)
+            es.append(np.linalg.norm(fit_field(f, s, B_BIAS, FWHM, CONTRAST, hyperfine=False) - truth) * 1000)
+        med_tri.append(float(np.median(et)))
+        med_single.append(float(np.median(es)))
+        print(f"signal {ut:3d} uT: triplet model {med_tri[-1]:7.2f}  single-line model {med_single[-1]:7.2f} uT (median)")
+
+    glob = {}
+    for ut in (60, 200):
+        truth = B_BIAS + direction * ut / 1000
+        errs = []
+        for seed in range(3):
+            rng = np.random.default_rng(400 + seed)
+            s = odmr_spectrum(f, truth, FWHM, CONTRAST, hyperfine=True) + rng.normal(0, 0.001, f.size)
+            fit, _ = multistart_fit(f, s, FWHM, CONTRAST, b_max_mt=6.0, n_starts=30, seed=seed, hyperfine=True)
+            errs.append(float(np.linalg.norm(resolve_with_bias(fit, B_BIAS) - truth) * 1000))
+        glob[ut] = float(np.median(errs))
+        print(f"global fit, signal {ut} uT: median error {glob[ut]:.2f} uT")
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.8))
+    ax.semilogy(sizes, med_tri, "o-", label="local fit, triplet model")
+    ax.semilogy(sizes, med_single, "s--", label="local fit, single-line model")
+    ax.semilogy(list(glob), list(glob.values()), "*", ms=12, color="C3", label="global fit, triplet model")
+    ax.axvline(38, color="gray", ls=":")
+    ax.text(40, 2.15, "about half the\ntriplet spacing", fontsize=7)
+    ax.set_xlabel("signal field on top of the bias (µT)")
+    ax.set_ylabel("median field error (µT)")
+    ax.set_title("Fitting hyperfine-triplet data (simulated)")
+    ax.legend(fontsize=7, loc="center left")
+    fig.savefig(out / "hyperfine_fit.png", dpi=120, bbox_inches="tight")
+    plt.close(fig)
+    return {"signal_uT": sizes, "local_triplet_median_uT": [round(v, 2) for v in med_tri],
+            "local_single_line_median_uT": [round(v, 2) for v in med_single],
+            "global_triplet_median_uT": {str(k): round(v, 2) for k, v in glob.items()}}
+
+
 def fig_chain(out: Path) -> dict:
     """Electronics chain: noise budget, ADC bit depth, lock-in curve (all simulated, assumed values)."""
     c = Chain()
@@ -157,6 +206,7 @@ def main() -> None:
     summary["spectra"] = fig_spectra(out)
     summary["recovery"] = fig_recovery(out)
     summary["chain"] = fig_chain(out)
+    summary["hyperfine_fit"] = fig_hyperfine(out)
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(summary["spectra"])
 

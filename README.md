@@ -13,12 +13,15 @@ A learning and physics-study project on quantum magnetic sensing. It simulates h
 
 Build a project and simulation that is useful to us, check the characteristics of the NV sensor, and study how it is currently simulated and used. (Research notes: published simulation tools exist, and applications include backup navigation, industrial sensing and early biomedical work. See [Background](#background).)
 
+**The dashboard, in the author's own explanation:** it is designed to show the errors in a simulation, in particular how the software catches errors, including false alarms and the quiet periods when results are good. It is a benchmark between two sensors that shows how their errors are generated, how faults are injected, and a mitigation or calibration point of view. The [Two-sensor benchmark and dashboard](#two-sensor-benchmark-and-dashboard) section covers each part of that.
+
 ## Contents
 
 - [Results at a glance](#results-at-a-glance)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [The physics in short](#the-physics-in-short)
+- [Two-sensor benchmark and dashboard](#two-sensor-benchmark-and-dashboard)
 - [Fitting the hyperfine triplet](#fitting-the-hyperfine-triplet)
 - [Electronics chain (simulated)](#electronics-chain-simulated)
 - [Cross-check against published work](#cross-check-against-published-work)
@@ -69,6 +72,7 @@ python -m venv .venv
 pip install -e ".[test]"
 pytest -q
 python -m nvsim.run          # writes figures and summary.json to results/
+python -m nvsim.dashboard    # writes results/dashboard.html; open it in any browser (works offline)
 ```
 
 ## How it works
@@ -79,9 +83,13 @@ python -m nvsim.run          # writes figures and summary.json to results/
 | `src/nvsim/fit.py` | Field fit, symmetry images, bias-field resolution, global search |
 | `src/nvsim/hyperfine.py` | Full 9×9 model with the ¹⁴N nucleus, used only for cross-checking |
 | `src/nvsim/chain.py` | Photodiode, amplifier, ADC and lock-in model; noise budget and sensitivity |
+| `src/nvsim/benchmark.py` | Two-sensor benchmark: NV and MEMS error models, fault injection, calibration, cross-check monitor, exact false-alarm rate |
+| `src/nvsim/dashboard.py` | Builds the self-contained `results/dashboard.html` (own CSS and JavaScript, nothing loaded from the internet) |
 | `src/nvsim/run.py` | Produces the figures and `results/summary.json` |
 | `tests/test_nvsim.py` | 15 tests: exact Zeeman limit, energy sum rule, polynomial cross-check, tetrahedral axes, 48-fold symmetry, fit accuracy, ambiguity |
 | `tests/test_crosscheck.py` | 7 tests against the published paper: constants, Fig. 1b and 1a, hyperfine |
+| `tests/test_benchmark.py` | 17 tests: calibration, error budget, monitor statistics, exact false-alarm formula vs simulation, each fault type, blind spots (common cause, no attribution), poor calibration |
+| `tests/test_dashboard.py` | 5 tests: no external requests, labelled as simulated, valid embedded data, headline behaviours |
 | `tests/test_fit_hyperfine.py` | 7 tests: 24 lines, triplet vs single-line accuracy, documented capture-range failure, global fit under noise, noise regression |
 | `tests/test_chain.py` | 13 tests: slope derivation, noise formulas, crossover current, ADC bits, lock-in zero and symmetry, simulation vs formula, documented low-bit failure |
 | `firmware/mpu6050_raw/` | ESP32-S3 sketch reading an MPU-6050 (accelerometer and gyro, **no magnetometer**). At start-up it scans the I2C bus and reads the chip's WHO_AM_I register, so it reports wiring faults and which chip the board really carries (some boards sold as MPU-6050 are other chips) |
@@ -89,6 +97,51 @@ python -m nvsim.run          # writes figures and summary.json to results/
 ## The physics in short
 
 The NV ground state is a spin-1. Its Hamiltonian (in MHz) is `H = D·Sz² + γ·B·S`, with D ≈ 2870 MHz and γ ≈ 28.02 MHz/mT. Two microwave transitions appear as dips in the fluorescence, and their frequencies move with the field component along the NV axis. Diamond has four NV orientations (the cube diagonals), so a field vector produces 8 dips. Strain and electric fields are not modelled. The nitrogen hyperfine structure (each line really being a triplet) is only an optional approximation, checked by the cross-check tests.
+
+## Two-sensor benchmark and dashboard
+
+`results/dashboard.html` is one self-contained page (open it in any browser, offline). It has its own CSS and JavaScript and loads nothing from the internet; a test checks that. Everything in it is **simulated**, and it says so on the page.
+
+![Dashboard preview](results/dashboard_preview.jpg)
+
+**How it follows the stated goal**
+
+| Point of the goal | Where it is in the dashboard |
+|---|---|
+| How the sensors' errors are generated | Chart 3, an error budget: MEMS hard-iron offset 11.5 µT, soft-iron distortion 0.9 µT, noise 0.7 µT, slow drift; NV noise 1.7 µT. Chart 1 shows the true field, the NV sensor and the MEMS (raw or calibrated) together |
+| Faults injected | 10 fault scenarios: offset, drift, gain error, stuck output, noise burst, spikes, dropout, a fault on the NV sensor, and a fault that hits both sensors the same way |
+| How the software catches errors, false alarms, and quiet periods when results are good | Chart 2 shows the monitor statistic against its threshold with the alarm periods marked. The table gives, for each scenario, how often an alarm followed the fault and how fast. The two no-fault scenarios show the quiet case and a false-alarm case. Chart 4 shows the price of catching more faults |
+| A benchmark between two sensors | The NV sensor is the reference. The monitor compares it with the MEMS sensor sample by sample |
+| A mitigation or calibration point of view | A switch between raw and calibrated MEMS, a visible calibration phase, and a "poor calibration" scenario. Calibration cuts the MEMS RMS error from 11.6 µT to 0.73 µT (the NV sensor's own noise error is 1.73 µT) |
+
+**How it works.** Each run lasts 120 s at 10 Hz. The first 30 s are a calibration phase in which the sensor is rotated through many orientations; the MEMS output is mapped onto the NV output by a least-squares fit (a 3×3 matrix plus an offset). The monitor then forms the difference between the two sensors, normalises it by its fault-free noise level (a chi-square statistic with 3 degrees of freedom for white noise), and raises an alarm when at least 3 of the last 5 samples exceed a threshold set for a 1 % per-sample false-exceed probability. A fault starts at 60 s. The nominal false-alarm rate is computed exactly with a 32-state Markov chain and checked against simulation by a test.
+
+**Results** (300 simulated runs per scenario, so each percentage is uncertain by about ±3 points; alarm after fault means any alarm in the 60 s after the fault starts):
+
+| Scenario | Alarm after fault | Median time to alarm | Reading |
+|---|---|---|---|
+| No fault, good calibration | 1.3 % | n/a | quiet |
+| No fault, poor calibration | 15.7 % | n/a | false alarms |
+| MEMS offset +3 µT | 100 % | 0.9 s | caught |
+| MEMS offset +1 µT | 12.3 % | n/a | mostly missed |
+| NV offset +3 µT | 100 % | 0.6 s | caught, but the monitor cannot say which sensor is wrong |
+| MEMS slow drift 0.05 µT/s | 100 % | 42 s | caught late |
+| MEMS gain error 5 % | 26.7 % | 33 s | partly caught |
+| MEMS stuck at last value | 100 % | 0.9 s | caught |
+| MEMS noise ×5 | 100 % | 0.5 s | caught |
+| MEMS spikes 10 µT | 50.7 % | 23 s | partly caught |
+| MEMS reads zero | 100 % | 0.2 s | caught |
+| Same +5 µT offset on both sensors | 1.3 % | n/a | **blind spot** |
+
+**Findings**
+
+1. **Large faults are caught within seconds, small ones are not.** A 1 µT offset is about the size of the residual noise, and a 2 % gain error is essentially invisible (details in the dashboard).
+2. **False alarms: nominal against observed.** For ideal white noise the exact rate is 0.21 per hour. In fault-free simulation it was 0.38 per hour. With a weak calibration it was 7.4 per hour, about 20 times worse than with a good one.
+3. **That last finding came from testing, not from design.** My first version calibrated on slow sinusoids only. False alarms were 34 times the nominal rate and appeared after the calibration window. I confirmed the cause by calibrating with a rotating field instead, which brought the exceedance rate back to about 1.2 %. The lesson is that a calibration must excite all axes. The weak version is kept as a deliberate scenario.
+4. **Two blind spots, by design of a two-sensor cross-check.** A fault shared by both sensors cancels in the difference (a common-cause failure), and a fault in either sensor looks the same, so the monitor cannot attribute it. Both are covered by tests. They need a third sensor, independent self-checks or a safe-state rule.
+5. **Persistence trades false alarms for missed intermittent faults.** Requiring 3 of 5 samples filters isolated spikes, so about half of the spike runs are never reported. Borderline faults also make the alarm flicker.
+
+My first drift model was too aggressive and made the baseline look worse than it was; I changed it so that drift is injected as a fault and normal drift is small. I also report the no-fault alarm rate next to every detection rate, because an alarm after a fault is only evidence if the same window is quiet without one.
 
 ## Fitting the hyperfine triplet
 
@@ -163,6 +216,9 @@ All code, tests, figures and text in this repository were written by the author 
 | Steepest-slope and shot-noise sensitivity formulas | Derived by hand for this project; a test confirms they equal the textbook closed form (4/(3√3))·FWHM/(γ·C·√R) |
 | Shot noise √(2eI), Johnson noise √(4kT/R), ADC step noise LSB/√12 | Standard physics and electronics; e and k are the exact SI values |
 | Photocurrent, resistor, ADC bits and rate, dip depth and width, modulation frequency | The author's own illustrative assumptions |
+| Benchmark: sensor noise, hard- and soft-iron values, drift, fault sizes, alarm rule (3 of 5, 1 %) | The author's own illustrative assumptions; the NV noise level is informed by the fit study in this repo |
+| Chi-square monitor and the exact false-alarm rate (32-state Markov chain) | Standard statistics, derived for this project and tested against simulation |
+| Dashboard page (HTML, CSS, JavaScript) | Written for this project. The chart colours are the published Okabe-Ito colour-blind-safe palette (colour values only) |
 | Linewidth 1 MHz, contrast 3 %, noise levels, bias field | The author's own illustrative assumptions |
 | MPU-6050 register addresses (0x6B, 0x3B) and scale factors | Manufacturer's register map (facts); the sketch itself is original |
 
@@ -186,7 +242,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 - **Images:** the only images are the plots generated by `src/nvsim/run.py`. No photographs, logos or third-party artwork.
 - **Names:** product and organisation names (Arduino, ESP32, MPU-6050, NIST, Fraunhofer and others) belong to their owners and are used only to identify hardware or sources. No affiliation or endorsement is implied.
 - **Firmware:** the sketch includes the `Wire.h` header from the Arduino core for the ESP32. This repository does not contain or distribute that core or any compiled firmware. If you ever distribute compiled binaries, check the licence of the board package first (I believe it is LGPL, but I have not verified it).
-- **Data:** the repo collects no data, has no analytics, and makes no third-party requests.
+- **Data:** the repo collects no data, has no analytics, and makes no third-party requests. The dashboard page uses no libraries, fonts or images and contains no web addresses (a test checks this).
 - **Not for real use:** this is a learning project. Nothing here is validated for safety-critical or medical use.
 
 ## Status
@@ -199,6 +255,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 | Real 3-axis magnetometer, calibration, live dashboard | Waiting on the sensor |
 | Electronics chain (noise budget, ADC, lock-in simulation) | Done in simulation; not compared with a real device |
 | Fit with the hyperfine triplet model, capture range, global search | Done in simulation (small samples) |
+| Two-sensor benchmark, fault injection, monitor, calibration, dashboard | Done in simulation; no real data yet |
 | Cross-check against published work | Done for constants, lines and hyperfine; not for amplitudes, electric field or sensitivity |
 
 ## Repository layout
@@ -206,7 +263,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 ```
 03-nv-sensing-dashboard/
 ├── src/nvsim/         physics, fit, run script
-├── tests/             pytest suite (42 tests)
+├── tests/             pytest suite (64 tests)
 ├── results/           generated figures and summary.json
 ├── firmware/          Arduino sketch for ESP32-S3
 ├── .github/workflows/ CI
@@ -218,6 +275,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 - Simulation, not hardware. Real NV sensing needs a diamond sample, a laser, a microwave source and a photodetector.
 - Assumed linewidth, contrast and noise; equal population of the four orientations; no strain or electric field; hyperfine as the nuclear-spin-conserving triplet approximation (checked against the 9×9 model); valid below about 90 mT.
 - D and γ match one published paper (see Cross-check); they have not been compared with measured data.
+- The benchmark and dashboard are entirely simulated. The NV sensor is treated as an error-free reference apart from white noise; the noise levels, error sizes and alarm rule are assumptions; metrics come from 300 runs per scenario at one operating point; the monitor assumes white Gaussian residual noise. Nothing in it is validated against real sensors, and it is not validated for safety or medical use.
 - The fit and noise study use simple Gaussian noise on the spectrum. The separate electronics-chain model has shot, resistor and ADC noise but no laser, microwave or drift noise, so its sensitivities are idealised lower bounds. All its parameters are assumptions.
 - The Arduino sketch was compiled locally (Arduino IDE tools, ESP32 board package 3.3.12, board "ESP32S3 Dev Module", no compiler warnings) but is not compiled in CI and has not run on the board yet. The default I2C pins 8 and 9 are an assumption about the board.
 
@@ -225,7 +283,7 @@ Matplotlib's own dependencies (for example Pillow, fonttools, kiwisolver, contou
 
 1. Compare transition strengths (ODMR amplitudes) with the published tool's output, and test the global fit on more noise seeds and field directions.
 2. Real magnetometer on the ESP32-S3 with calibration, tilt compensation from the MPU-6050, and a live dashboard next to the simulated NV sensor.
-3. A plausibility check between the two sensors (the functional safety angle).
+3. Replay real recorded data in the dashboard through the same data format, and compare with the simulation. Add a third check (a third sensor or independent self-tests) so a failing sensor can be identified, and study recalibration policies (recalibrating on the fly can hide a slow fault).
 4. Add technical noise (laser, microwave, drift) to the chain model and compare with published sensitivity figures.
 
 ## Background

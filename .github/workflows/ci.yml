@@ -18,3 +18,4 @@ jobs:
       - run: pip install -e ".[test]"
       - run: pytest -q
       - run: python -m nvsim.run --out results
+      - run: python -m nvsim.dashboard --out results/dashboard.html

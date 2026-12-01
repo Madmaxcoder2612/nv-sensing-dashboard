@@ -48,6 +48,13 @@ def test_headline_behaviours_appear_in_the_dashboard_metrics(data):
     assert k["poor_cal"]["p_alarm"] > k["ok"]["p_alarm"]
 
 
+def test_false_alarm_scenario_draws_a_run_that_really_has_a_false_alarm(data):
+    # The picture must illustrate the point, and the page must say the run was chosen.
+    s = next(x for x in data["scenarios"] if x["id"] == "poor_cal")
+    assert sum(s["alarm_cal"]) > 0
+    assert "chosen as the first one" in s["shown_note"]
+
+
 def test_observed_false_alarm_rates_are_reported_next_to_the_nominal_one(data):
     m = data["meta"]
     assert m["nominal_fa_per_hour"] == pytest.approx(0.21, abs=0.02)

@@ -65,6 +65,16 @@ def build_data(runs: int = 300, seed: int = 7) -> dict:
         s_cal = monitor_statistic(d["nv"], cal)
         s_raw = monitor_statistic(d["nv"], d["mems_raw"], residual_variance(d["nv"], cal))
         ev = evaluate(s_cal)
+        # Which of the simulated runs is drawn. Normally the first. For the false-alarm scenario the
+        # first run that actually raised an alarm, and the page says so (it is an illustration).
+        shown = 0
+        shown_note = f"The run drawn is run 1 of {runs}."
+        if sid == "poor_cal":
+            hits = np.where(alarm_state(s_cal).any(axis=1))[0]
+            if len(hits):
+                shown = int(hits[0])
+                shown_note = (f"The run drawn is run {shown + 1} of {runs}, chosen as the first one in which the "
+                              f"monitor raised a false alarm (an illustration, not a typical run).")
         metrics[sid] = {"p_alarm": round(ev["p_alarm_after_onset"], 3),
                         "latency_s": None if ev["median_latency_s"] is None else round(ev["median_latency_s"], 1),
                         "fa_before": round(ev["false_alarm_run_fraction"], 3)}
@@ -73,11 +83,12 @@ def build_data(runs: int = 300, seed: int = 7) -> dict:
                     "p_alarm": [evaluate(s_cal, float(a))["p_alarm_after_onset"] for a in alphas]}
         scen_out.append({
             "id": sid, "label": label, "note": note, "has_fault": fault is not None,
-            "truth": _series(d["truth"]), "nv": _series(d["nv"][0]),
-            "mems_cal": _series(cal[0]), "mems_raw": _series(d["mems_raw"][0]),
-            "s_cal": np.round(s_cal[0], 2).tolist(), "s_raw": np.round(s_raw[0], 2).tolist(),
-            "alarm_cal": alarm_state(s_cal[:1])[0].astype(int).tolist(),
-            "alarm_raw": alarm_state(s_raw[:1])[0].astype(int).tolist(),
+            "shown_run": shown, "shown_note": shown_note,
+            "truth": _series(d["truth"]), "nv": _series(d["nv"][shown]),
+            "mems_cal": _series(cal[shown]), "mems_raw": _series(d["mems_raw"][shown]),
+            "s_cal": np.round(s_cal[shown], 2).tolist(), "s_raw": np.round(s_raw[shown], 2).tolist(),
+            "alarm_cal": alarm_state(s_cal[shown:shown + 1])[0].astype(int).tolist(),
+            "alarm_raw": alarm_state(s_raw[shown:shown + 1])[0].astype(int).tolist(),
         })
 
     # Larger fault-free runs: observed vs nominal false alarm rate, and the error budget.
@@ -222,7 +233,7 @@ function lineChart(cv, o) {
   const X = v => mg.l + (tx(v) - x0) / (x1 - x0) * pw, Y = v => mg.t + ph - (ty(v) - y0) / (y1 - y0) * ph;
   const fg = css("--fg"), mu = css("--muted"), ln = css("--line");
   g.save(); g.beginPath(); g.rect(mg.l, mg.t, pw, ph); g.clip();
-  (o.shades || []).forEach(s => { g.fillStyle = s.c; g.fillRect(X(s.x0), mg.t, Math.max(1, X(s.x1) - X(s.x0)), ph); });
+  (o.shades || []).forEach(s => { g.fillStyle = s.c; g.fillRect(X(s.x0), mg.t, Math.max(3, X(s.x1) - X(s.x0)), ph); });
   g.restore();
   g.strokeStyle = ln; g.fillStyle = mu; g.lineWidth = 1; g.textAlign = "right";
   const yt = o.ylog ? ticksLog(y0, y1) : ticksLinear(y0, y1, 5);
@@ -248,6 +259,8 @@ function lineChart(cv, o) {
   let ly = mg.t + 14; g.textAlign = "left"; g.font = "12px system-ui,sans-serif";
   const leg = (o.series.filter(s => s.name).map(s => ({c: s.c, name: s.name}))).concat((o.hlines || []).filter(l => l.name).map(l => ({c: l.c, name: l.name, dash: true})))
     .concat((o.shades || []).filter(s => s.name).map(s => ({c: s.cl || s.c, name: s.name})));
+  if (leg.length) { const tw = Math.max(...leg.map(l => g.measureText(l.name).width));
+    g.fillStyle = css("--card"); g.globalAlpha = 0.85; g.fillRect(mg.l + 3, mg.t + 3, tw + 38, leg.length * 16 + 6); g.globalAlpha = 1; }
   leg.forEach(l => { g.strokeStyle = l.c; g.lineWidth = 3; g.beginPath(); g.moveTo(mg.l + 8, ly - 4); g.lineTo(mg.l + 26, ly - 4); g.stroke();
     g.fillStyle = fg; g.fillText(l.name, mg.l + 32, ly); ly += 16; });
 }
@@ -293,7 +306,7 @@ function render() {
   $("info").innerHTML = "<strong>" + sc.label + ".</strong> " + sc.note + "<br><span class='small'>" + (sc.has_fault
     ? "In " + m.runs + " runs an alarm followed the fault in " + (k.p_alarm * 100).toFixed(1) + " % (" + lat + "). With no fault, the same window alarms in " + (base.p_alarm * 100).toFixed(1) + " % of runs."
     : "In " + m.runs + " runs without any fault, " + (k.p_alarm * 100).toFixed(1) + " % raised an alarm in the second half.") +
-    (raw ? " <strong>Raw view:</strong> the percentages above are for the calibrated setup. Here the raw MEMS is judged against the calibrated noise level, so the alarm is on almost all the time: the sensors only agree after calibration." : "") + "</span>";
+    " " + sc.shown_note + (raw ? " <strong>Raw view:</strong> the percentages above are for the calibrated setup. Here the raw MEMS is judged against the calibrated noise level, so the alarm is on almost all the time: the sensors only agree after calibration." : "") + "</span>";
   document.querySelectorAll("#tbl tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === sc.id));
 }
 
@@ -315,6 +328,10 @@ function init() {
     "The NV sensor is treated as the reference with no systematic error. Its noise (1 µT) is an assumption informed by the field-fitting study in this repository. Nothing here comes from hardware, and none of it is validated for safety or medical use."]
   ].forEach(list => list.forEach(t => { const li = document.createElement("li"); li.textContent = t; $("notes").appendChild(li); }));
   $("assump").textContent = "Simulation settings: " + Object.entries(m.assumptions).map(e => e[0] + " " + e[1]).join("; ") + ". Alarm rule: " + m.m + " of the last " + m.n_win + " samples above the threshold.";
+  const q = new URLSearchParams(window.location.search);   // optional: ?scenario=offset3&axis=0&view=cal
+  if (D.scenarios.some(s => s.id === q.get("scenario"))) $("scn").value = q.get("scenario");
+  if (["0", "1", "2"].includes(q.get("axis"))) $("axis").value = q.get("axis");
+  if (["cal", "raw"].includes(q.get("view"))) $("view").value = q.get("view");
   ["scn", "axis", "view"].forEach(id => $(id).addEventListener("change", render));
   window.addEventListener("resize", render);
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
